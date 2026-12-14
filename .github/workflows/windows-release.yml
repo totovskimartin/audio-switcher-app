@@ -20,7 +20,7 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Publish self-contained build
-        run: dotnet publish src/AudioSwitch/AudioSwitch.csproj -c Release -r win-x64 --self-contained true -o ${{ runner.temp }}/publish
+        run: dotnet publish src/AudioSwitch/AudioSwitch.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:DebugType=embedded -o ${{ runner.temp }}/publish
 
       - name: Zip release
         shell: pwsh
@@ -28,7 +28,7 @@ jobs:
           [xml]$project = Get-Content -Raw src/AudioSwitch/AudioSwitch.csproj
           $version = @($project.Project.PropertyGroup.Version)[0]
           $zip = "AudioSwitch-$version-win-x64.zip"
-          Compress-Archive -Path "${{ runner.temp }}/publish/*" -DestinationPath $zip
+          Compress-Archive -Path "${{ runner.temp }}/publish/AudioSwitch.exe" -DestinationPath $zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -41,4 +41,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: gh release upload "${{ github.ref_name }}" (Get-Item AudioSwitch-*-win-x64.zip).FullName --clobber --repo "${{ github.repository }}"
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $tag = "${{ github.ref_name }}"
+          $repo = "${{ github.repository }}"
+          $zip = (Get-Item AudioSwitch-*-win-x64.zip).FullName
+          gh release view $tag --repo $repo
+          if ($LASTEXITCODE -ne 0) {
+            $version = $tag.TrimStart('v')
+            gh release create $tag --repo $repo --title "AudioSwitch $version" --notes @"
+          Self-contained build for 64-bit Windows. No separate .NET install.
+
+          Unzip the archive. It contains AudioSwitch.exe. The app stays in the system tray. Ctrl+Alt+F12 switches the playback device. Click the tray icon to pick a device or open Preferences.
+
+          Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+          The SignPath application is pending. This download is not signed yet. Windows SmartScreen may warn on the first launch. Choose More info, then Run anyway.
+          "@
+          }
+          gh release upload $tag $zip --clobber --repo $repo

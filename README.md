@@ -23,11 +23,11 @@ Settings are stored in `%AppData%\AudioSwitch\settings.json`. Start with Windows
 
 ## Run
 
-Download [AudioSwitch 1.0.0](https://github.com/totovskimartin/audio-switcher-app/releases/tag/v1.0.0), unzip it, and run `AudioSwitch.exe`. That build includes the runtime, so .NET does not need to be installed separately.
+Download [AudioSwitch 1.0.1](https://github.com/totovskimartin/audio-switcher-app/releases/tag/v1.0.1) and unzip it. The archive contains `AudioSwitch.exe`. That build includes the runtime, so .NET does not need to be installed separately.
 
 Windows SmartScreen may warn on the first launch. Choose **More info**, then **Run anyway**.
 
-To build from source, install the .NET 10 SDK and run `build.ps1`. That publishes a framework-dependent build into `dist\`. The same self-contained Windows build also runs on GitHub Actions.
+To build from source, install the .NET 10 SDK and run `build.ps1`. That publishes a framework-dependent build into `dist\`. GitHub Actions publishes the downloadable single-file build.
 
 ## Code signing
 

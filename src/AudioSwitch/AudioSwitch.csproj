@@ -10,7 +10,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>AudioSwitch</AssemblyName>
     <RootNamespace>AudioSwitch</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Product>AudioSwitch</Product>
     <Company>AudioSwitch</Company>
     <Description>Switch the Windows playback device with a hotkey.</Description>
