@@ -99,41 +99,64 @@ internal static class HotkeyDescriptor
 
 internal sealed class HotkeyService : IDisposable
 {
+    public const int CycleId = 1;
+    public const int SwapId = 2;
+    public const int MuteId = 3;
+    public const int InputId = 4;
+    public const int DeviceIdBase = 16;
+
     private const int WmHotkey = 0x0312;
     private const uint ModNorepeat = 0x4000;
-    private const int HotkeyId = 1;
 
+    private readonly Dictionary<int, (uint Modifiers, uint VirtualKey)> _registered = new();
     private HwndSource? _source;
-    private bool _registered;
-    private uint _modifiers;
-    private uint _virtualKey;
-    private bool _hasCurrent;
 
-    public event Action? Pressed;
+    public event Action<int>? Pressed;
 
-    public bool TryRegister(uint modifiers, uint virtualKey)
+    public bool TryRegister(int id, uint modifiers, uint virtualKey)
     {
         EnsureWindow();
-        Unregister();
-        if (!Register(_source!.Handle, modifiers, virtualKey))
+        var hadPrevious = _registered.TryGetValue(id, out var previous);
+        Unregister(id);
+        if (!RegisterHotKey(_source!.Handle, id, modifiers | ModNorepeat, virtualKey))
         {
-            if (_hasCurrent)
-                _registered = Register(_source.Handle, _modifiers, _virtualKey);
+            if (hadPrevious)
+                Restore(id, previous.Modifiers, previous.VirtualKey);
             return false;
         }
 
-        _modifiers = modifiers;
-        _virtualKey = virtualKey;
-        _hasCurrent = true;
-        _registered = true;
+        _registered[id] = (modifiers, virtualKey);
         return true;
+    }
+
+    public void Unregister(int id)
+    {
+        if (_source is null || !_registered.ContainsKey(id))
+            return;
+        UnregisterHotKey(_source.Handle, id);
+        _registered.Remove(id);
+    }
+
+    public void UnregisterFrom(int firstId)
+    {
+        foreach (var id in _registered.Keys.Where(id => id >= firstId).ToList())
+            Unregister(id);
     }
 
     public void Dispose()
     {
-        Unregister();
+        foreach (var id in _registered.Keys.ToList())
+            Unregister(id);
         _source?.Dispose();
         _source = null;
+    }
+
+    private void Restore(int id, uint modifiers, uint virtualKey)
+    {
+        if (_source is null)
+            return;
+        if (RegisterHotKey(_source.Handle, id, modifiers | ModNorepeat, virtualKey))
+            _registered[id] = (modifiers, virtualKey);
     }
 
     private void EnsureWindow()
@@ -154,27 +177,16 @@ internal sealed class HotkeyService : IDisposable
         _source.AddHook(Hook);
     }
 
-    private void Unregister()
-    {
-        if (_source is null || !_registered)
-            return;
-        UnregisterHotKey(_source.Handle, HotkeyId);
-        _registered = false;
-    }
-
     private IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmHotkey && wParam.ToInt32() == HotkeyId)
+        if (msg == WmHotkey)
         {
             handled = true;
-            Pressed?.Invoke();
+            Pressed?.Invoke(wParam.ToInt32());
         }
 
         return IntPtr.Zero;
     }
-
-    private static bool Register(IntPtr hwnd, uint modifiers, uint virtualKey) =>
-        RegisterHotKey(hwnd, HotkeyId, modifiers | ModNorepeat, virtualKey);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint virtualKey);

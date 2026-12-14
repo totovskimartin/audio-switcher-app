@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using AudioSwitch.Audio;
@@ -17,23 +18,31 @@ public sealed class CycleDeviceOption
     public required string GlyphKind { get; init; }
     public bool IsDefault { get; init; }
     public bool Included { get; set; }
+    public string ShortcutText { get; init; } = "Add shortcut";
+    public bool HasShortcut { get; init; }
+    public bool SwitchOnConnect { get; init; }
 }
 
 public partial class PreferencesWindow : Window
 {
+    private enum ShortcutField { None, Cycle, Swap, Mute, Input, Device }
+
     private readonly SettingsStore _store;
     private readonly AudioDeviceService _audio;
-    private readonly HotkeyService _hotkeys;
+    private readonly HotkeyBindings _bindings;
     private readonly Action _previewPopup;
     private bool _loading = true;
-    private bool _listening;
     private string _deviceSignature = "";
+    private ShortcutField _field;
+    private string? _deviceId;
+    private Border? _box;
+    private TextBlock? _label;
 
-    internal PreferencesWindow(SettingsStore store, AudioDeviceService audio, HotkeyService hotkeys, Action previewPopup)
+    internal PreferencesWindow(SettingsStore store, AudioDeviceService audio, HotkeyBindings bindings, Action previewPopup)
     {
         _store = store;
         _audio = audio;
-        _hotkeys = hotkeys;
+        _bindings = bindings;
         _previewPopup = previewPopup;
         InitializeComponent();
 
@@ -44,6 +53,9 @@ public partial class PreferencesWindow : Window
         DurationValue.Text = FormatDuration(settings.PopupDurationMs);
         DurationSlider.IsEnabled = settings.ShowPopup;
         HotkeyValue.Text = HotkeyDescriptor.Format(settings.HotkeyModifiers, settings.HotkeyVirtualKey);
+        SwapValue.Text = ShortcutLabel(settings.SwapModifiers, settings.SwapVirtualKey);
+        MuteValue.Text = ShortcutLabel(settings.MuteModifiers, settings.MuteVirtualKey);
+        InputValue.Text = ShortcutLabel(settings.InputModifiers, settings.InputVirtualKey);
 
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         VersionText.Text = version is null ? "AudioSwitch" : "Version " + version.ToString(3);
@@ -54,30 +66,57 @@ public partial class PreferencesWindow : Window
     public void RefreshDevices()
     {
         var devices = _audio.GetPlaybackDevices();
-        var signature = string.Join("|", devices.Select(device => (device.IsDefault ? "*" : "") + device.Id));
+        var inputs = _audio.GetCaptureDevices();
+        var signature = string.Join("|", devices.Select(device => (device.IsDefault ? "*" : "") + device.Id))
+            + "#" + string.Join("|", inputs.Select(device => (device.IsDefault ? "*" : "") + device.Id));
         if (signature == _deviceSignature && DeviceItems.ItemsSource is not null)
             return;
 
         _deviceSignature = signature;
         var loading = _loading;
         _loading = true;
-        DeviceItems.ItemsSource = devices.Select(device => new CycleDeviceOption
+        DeviceItems.ItemsSource = devices.Select(device =>
+        {
+            var shortcut = _store.Current.ShortcutFor(device.Id);
+            return new CycleDeviceOption
+            {
+                Id = device.Id,
+                Title = device.Title,
+                Subtitle = device.Subtitle,
+                GlyphKind = device.GlyphKind,
+                IsDefault = device.IsDefault,
+                Included = !_store.Current.IsExcluded(device.Id),
+                HasShortcut = shortcut is not null,
+                ShortcutText = shortcut is null
+                    ? "Add shortcut"
+                    : HotkeyDescriptor.Format(shortcut.Modifiers, shortcut.VirtualKey),
+                SwitchOnConnect = string.Equals(_store.Current.AutoSwitchDeviceId, device.Id, StringComparison.OrdinalIgnoreCase)
+            };
+        }).ToList();
+        EmptyDevices.Visibility = devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        InputItems.ItemsSource = inputs.Select(device => new CycleDeviceOption
         {
             Id = device.Id,
             Title = device.Title,
             Subtitle = device.Subtitle,
             GlyphKind = device.GlyphKind,
             IsDefault = device.IsDefault,
-            Included = !_store.Current.IsExcluded(device.Id)
+            Included = !_store.Current.IsInputExcluded(device.Id)
         }).ToList();
-        EmptyDevices.Visibility = devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyInputs.Visibility = inputs.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _loading = loading;
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        if (_listening || e.Key != Key.Escape)
+        if (_field != ShortcutField.None)
+        {
+            HandleShortcutKey(e);
+            return;
+        }
+
+        if (e.Key != Key.Escape)
             return;
         Close();
         e.Handled = true;
@@ -153,7 +192,7 @@ public partial class PreferencesWindow : Window
     {
         if (_loading)
             return;
-        if (sender is not System.Windows.Controls.CheckBox { Tag: string id } box)
+        if (sender is not CheckBox { Tag: string id } box)
             return;
 
         var excluded = box.IsChecked != true;
@@ -163,27 +202,85 @@ public partial class PreferencesWindow : Window
         _store.Save();
     }
 
-    private void HotkeyBox_MouseDown(object sender, MouseButtonEventArgs e)
+    private void InputIncluded_Changed(object sender, RoutedEventArgs e)
     {
-        _listening = true;
-        HotkeyBox.BorderBrush = (Brush)FindResource("AccentBrush");
-        HotkeyValue.Text = "Press a shortcut";
-        HotkeyError.Visibility = Visibility.Collapsed;
-        HotkeyBox.Focus();
+        if (_loading)
+            return;
+        if (sender is not CheckBox { Tag: string id } box)
+            return;
+
+        var excluded = box.IsChecked != true;
+        if (_store.Current.IsInputExcluded(id) == excluded)
+            return;
+        _store.Current.SetInputExcluded(id, excluded);
+        _store.Save();
+    }
+
+    private void Connect_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+        if (sender is not CheckBox { Tag: string id } box)
+            return;
+
+        var enabled = box.IsChecked == true;
+        var matches = string.Equals(_store.Current.AutoSwitchDeviceId, id, StringComparison.OrdinalIgnoreCase);
+        if (enabled == matches)
+            return;
+
+        _store.Current.AutoSwitchDeviceId = enabled ? id : null;
+        if (enabled)
+            _store.Current.AutoSwitchFallbackId = null;
+        _store.Save();
+        _deviceSignature = "";
+        RefreshDevices();
+    }
+
+    private void Shortcut_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Border box)
+            return;
+
+        var tag = box.Tag as string;
+        var field = tag switch
+        {
+            "cycle" => ShortcutField.Cycle,
+            "swap" => ShortcutField.Swap,
+            "mute" => ShortcutField.Mute,
+            "input" => ShortcutField.Input,
+            _ => ShortcutField.Device
+        };
+        BeginListen(field, field == ShortcutField.Device ? tag : null, box, box.Child as TextBlock);
         e.Handled = true;
     }
 
-    private void HotkeyBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void Shortcut_LostFocus(object sender, RoutedEventArgs e)
     {
-        if (!_listening)
-            return;
+        if (sender == _box)
+            StopListening(revert: true);
+    }
 
+    private void HandleShortcutKey(KeyEventArgs e)
+    {
         e.Handled = true;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var modifiers = HotkeyDescriptor.ModifiersFromKeyboard();
         if (key == Key.Escape && modifiers == 0)
         {
+            HideErrors();
             StopListening(revert: true);
+            return;
+        }
+
+        if ((key is Key.Back or Key.Delete) && modifiers == 0)
+        {
+            if (_field == ShortcutField.Cycle)
+            {
+                ShowError("Choose a shortcut. Backspace clears the optional ones.");
+                return;
+            }
+
+            Assign(0, 0);
             return;
         }
 
@@ -193,39 +290,123 @@ public partial class PreferencesWindow : Window
         var virtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
         if (!HotkeyDescriptor.IsValid(modifiers, virtualKey))
         {
-            HotkeyError.Text = "Use Ctrl, Alt, Shift, or Win, or a function key on its own.";
-            HotkeyError.Visibility = Visibility.Visible;
+            ShowError("Use Ctrl, Alt, Shift, or Win, or a function key on its own.");
             return;
         }
 
-        if (!_hotkeys.TryRegister(modifiers, virtualKey))
-        {
-            HotkeyError.Text = HotkeyDescriptor.Format(modifiers, virtualKey) + " is already in use.";
-            HotkeyError.Visibility = Visibility.Visible;
-            StopListening(revert: true);
-            return;
-        }
-
-        _store.Current.HotkeyModifiers = modifiers;
-        _store.Current.HotkeyVirtualKey = virtualKey;
-        _store.Save();
-        HotkeyError.Visibility = Visibility.Collapsed;
-        StopListening(revert: false);
-        HotkeyValue.Text = HotkeyDescriptor.Format(modifiers, virtualKey);
+        Assign(modifiers, virtualKey);
     }
 
-    private void HotkeyBox_LostFocus(object sender, RoutedEventArgs e)
+    private void Assign(uint modifiers, uint virtualKey)
     {
-        if (_listening)
+        var field = _field;
+        var deviceId = _deviceId;
+        var ok = field switch
+        {
+            ShortcutField.Cycle => _bindings.TryAssignCycle(modifiers, virtualKey),
+            ShortcutField.Swap => _bindings.TryAssignSwap(modifiers, virtualKey),
+            ShortcutField.Mute => _bindings.TryAssignMute(modifiers, virtualKey),
+            ShortcutField.Input => _bindings.TryAssignInput(modifiers, virtualKey),
+            ShortcutField.Device when deviceId is not null => _bindings.TryAssignDevice(deviceId, modifiers, virtualKey),
+            _ => false
+        };
+        if (!ok)
+        {
+            var label = virtualKey == 0 ? "That shortcut" : HotkeyDescriptor.Format(modifiers, virtualKey);
+            ShowError(label + " is already in use.");
             StopListening(revert: true);
+            return;
+        }
+
+        HideErrors();
+        StopListening(revert: false);
+        var settings = _store.Current;
+        if (field == ShortcutField.Cycle)
+            HotkeyValue.Text = HotkeyDescriptor.Format(settings.HotkeyModifiers, settings.HotkeyVirtualKey);
+        else if (field == ShortcutField.Swap)
+            SwapValue.Text = ShortcutLabel(settings.SwapModifiers, settings.SwapVirtualKey);
+        else if (field == ShortcutField.Mute)
+            MuteValue.Text = ShortcutLabel(settings.MuteModifiers, settings.MuteVirtualKey);
+        else if (field == ShortcutField.Input)
+            InputValue.Text = ShortcutLabel(settings.InputModifiers, settings.InputVirtualKey);
+        else
+        {
+            _deviceSignature = "";
+            RefreshDevices();
+        }
+    }
+
+    private void BeginListen(ShortcutField field, string? deviceId, Border box, TextBlock? label)
+    {
+        if (_box is not null && _box != box)
+            StopListening(revert: true);
+
+        _field = field;
+        _deviceId = deviceId;
+        _box = box;
+        _label = label;
+        box.BorderBrush = (Brush)FindResource("AccentBrush");
+        if (label is not null)
+            label.Text = "Press a shortcut";
+        HideErrors();
+        box.Focus();
     }
 
     private void StopListening(bool revert)
     {
-        _listening = false;
-        HotkeyBox.BorderBrush = (Brush)FindResource("StrokeBrush");
-        if (revert)
-            HotkeyValue.Text = HotkeyDescriptor.Format(_store.Current.HotkeyModifiers, _store.Current.HotkeyVirtualKey);
+        var box = _box;
+        var label = _label;
+        var field = _field;
+        var deviceId = _deviceId;
+        _field = ShortcutField.None;
+        _deviceId = null;
+        _box = null;
+        _label = null;
+        if (box is not null)
+            box.BorderBrush = (Brush)FindResource("StrokeBrush");
+        if (!revert || label is null)
+            return;
+
+        if (field == ShortcutField.Device)
+        {
+            var shortcut = deviceId is null ? null : _store.Current.ShortcutFor(deviceId);
+            label.Text = shortcut is null ? "Add shortcut" : HotkeyDescriptor.Format(shortcut.Modifiers, shortcut.VirtualKey);
+            label.Foreground = (Brush)FindResource(shortcut is null ? "FaintBrush" : "TextBrush");
+            return;
+        }
+
+        var settings = _store.Current;
+        label.Text = field switch
+        {
+            ShortcutField.Cycle => HotkeyDescriptor.Format(settings.HotkeyModifiers, settings.HotkeyVirtualKey),
+            ShortcutField.Swap => ShortcutLabel(settings.SwapModifiers, settings.SwapVirtualKey),
+            ShortcutField.Mute => ShortcutLabel(settings.MuteModifiers, settings.MuteVirtualKey),
+            ShortcutField.Input => ShortcutLabel(settings.InputModifiers, settings.InputVirtualKey),
+            _ => label.Text
+        };
+    }
+
+    private void ShowError(string message)
+    {
+        var error = _field switch
+        {
+            ShortcutField.Swap => SwapError,
+            ShortcutField.Mute => MuteError,
+            ShortcutField.Input => InputError,
+            ShortcutField.Device => DeviceShortcutError,
+            _ => HotkeyError
+        };
+        error.Text = message;
+        error.Visibility = Visibility.Visible;
+    }
+
+    private void HideErrors()
+    {
+        HotkeyError.Visibility = Visibility.Collapsed;
+        SwapError.Visibility = Visibility.Collapsed;
+        MuteError.Visibility = Visibility.Collapsed;
+        InputError.Visibility = Visibility.Collapsed;
+        DeviceShortcutError.Visibility = Visibility.Collapsed;
     }
 
     private void SoundSettings_Click(object sender, RoutedEventArgs e)
@@ -239,6 +420,9 @@ public partial class PreferencesWindow : Window
             Debug.WriteLine(ex);
         }
     }
+
+    private static string ShortcutLabel(uint modifiers, uint virtualKey) =>
+        virtualKey == 0 ? "Add shortcut" : HotkeyDescriptor.Format(modifiers, virtualKey);
 
     private static string FormatDuration(int milliseconds) => $"{milliseconds / 1000.0:0.0} s";
 }

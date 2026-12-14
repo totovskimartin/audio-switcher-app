@@ -24,10 +24,10 @@ public sealed record AudioOutput(
     string GlyphKind,
     bool IsDefault)
 {
-    public static AudioOutput Create(string id, string name, EndpointFormFactor formFactor, bool isDefault)
+    public static AudioOutput Create(string id, string name, EndpointFormFactor formFactor, bool isDefault, bool capture = false)
     {
         var (title, subtitle) = SplitName(name);
-        return new AudioOutput(id, name, title, subtitle, formFactor, GlyphFor(formFactor), isDefault);
+        return new AudioOutput(id, name, title, subtitle, formFactor, GlyphFor(formFactor, capture), isDefault);
     }
 
     public static (string Title, string Subtitle) SplitName(string name)
@@ -38,11 +38,12 @@ public sealed record AudioOutput(
         return (name, "");
     }
 
-    public static string GlyphFor(EndpointFormFactor formFactor) => formFactor switch
+    public static string GlyphFor(EndpointFormFactor formFactor, bool capture = false) => formFactor switch
     {
-        EndpointFormFactor.Headphones or EndpointFormFactor.Headset => "Headphones",
+        EndpointFormFactor.Microphone or EndpointFormFactor.Handset => "Microphone",
+        EndpointFormFactor.Headphones or EndpointFormFactor.Headset => capture ? "Microphone" : "Headphones",
         EndpointFormFactor.DigitalAudioDisplayDevice => "Display",
         EndpointFormFactor.LineLevel or EndpointFormFactor.Spdif or EndpointFormFactor.UnknownDigitalPassthrough => "Jack",
-        _ => "Speaker"
+        _ => capture ? "Microphone" : "Speaker"
     };
 }

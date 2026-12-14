@@ -3,6 +3,13 @@ using System.Text.Json;
 
 namespace AudioSwitch.Settings;
 
+public sealed class DeviceShortcut
+{
+    public string DeviceId { get; set; } = "";
+    public uint Modifiers { get; set; }
+    public uint VirtualKey { get; set; }
+}
+
 public sealed class AppSettings
 {
     public bool StartWithWindows { get; set; }
@@ -10,7 +17,18 @@ public sealed class AppSettings
     public int PopupDurationMs { get; set; } = 1400;
     public uint HotkeyModifiers { get; set; } = Input.HotkeyDescriptor.DefaultModifiers;
     public uint HotkeyVirtualKey { get; set; } = Input.HotkeyDescriptor.DefaultVirtualKey;
+    public uint SwapModifiers { get; set; } = Input.HotkeyDescriptor.DefaultModifiers;
+    public uint SwapVirtualKey { get; set; } = 0x7A;
+    public uint MuteModifiers { get; set; } = Input.HotkeyDescriptor.DefaultModifiers;
+    public uint MuteVirtualKey { get; set; } = 0x79;
+    public uint InputModifiers { get; set; } = Input.HotkeyDescriptor.DefaultModifiers;
+    public uint InputVirtualKey { get; set; } = 0x78;
+    public string? PreviousDeviceId { get; set; }
+    public string? AutoSwitchDeviceId { get; set; }
+    public string? AutoSwitchFallbackId { get; set; }
+    public List<DeviceShortcut> DeviceShortcuts { get; set; } = [];
     public List<string> ExcludedDeviceIds { get; set; } = [];
+    public List<string> ExcludedInputIds { get; set; } = [];
     public bool HasShownWelcome { get; set; }
 
     public bool IsExcluded(string id) =>
@@ -23,6 +41,16 @@ public sealed class AppSettings
             ExcludedDeviceIds.Add(id);
     }
 
+    public bool IsInputExcluded(string id) =>
+        ExcludedInputIds.Any(existing => string.Equals(existing, id, StringComparison.OrdinalIgnoreCase));
+
+    public void SetInputExcluded(string id, bool excluded)
+    {
+        ExcludedInputIds.RemoveAll(existing => string.Equals(existing, id, StringComparison.OrdinalIgnoreCase));
+        if (excluded)
+            ExcludedInputIds.Add(id);
+    }
+
     public void Repair()
     {
         PopupDurationMs = Math.Clamp(PopupDurationMs == 0 ? 1400 : PopupDurationMs, 600, 3000);
@@ -32,11 +60,55 @@ public sealed class AppSettings
             HotkeyVirtualKey = Input.HotkeyDescriptor.DefaultVirtualKey;
         }
 
-        ExcludedDeviceIds = (ExcludedDeviceIds ?? [])
+        if (SwapVirtualKey != 0 && !Input.HotkeyDescriptor.IsValid(SwapModifiers, SwapVirtualKey))
+        {
+            SwapModifiers = 0;
+            SwapVirtualKey = 0;
+        }
+
+        if (MuteVirtualKey != 0 && !Input.HotkeyDescriptor.IsValid(MuteModifiers, MuteVirtualKey))
+        {
+            MuteModifiers = 0;
+            MuteVirtualKey = 0;
+        }
+
+        if (InputVirtualKey != 0 && !Input.HotkeyDescriptor.IsValid(InputModifiers, InputVirtualKey))
+        {
+            InputModifiers = 0;
+            InputVirtualKey = 0;
+        }
+
+        ExcludedDeviceIds = DistinctIds(ExcludedDeviceIds);
+        ExcludedInputIds = DistinctIds(ExcludedInputIds);
+
+        var seenCombos = new HashSet<string>(StringComparer.Ordinal);
+        void Reserve(uint modifiers, uint virtualKey)
+        {
+            if (virtualKey != 0)
+                seenCombos.Add(modifiers + ":" + virtualKey);
+        }
+
+        Reserve(HotkeyModifiers, HotkeyVirtualKey);
+        Reserve(SwapModifiers, SwapVirtualKey);
+        Reserve(MuteModifiers, MuteVirtualKey);
+        Reserve(InputModifiers, InputVirtualKey);
+        DeviceShortcuts = (DeviceShortcuts ?? [])
+            .Where(shortcut => !string.IsNullOrWhiteSpace(shortcut.DeviceId)
+                && Input.HotkeyDescriptor.IsValid(shortcut.Modifiers, shortcut.VirtualKey)
+                && seenCombos.Add(shortcut.Modifiers + ":" + shortcut.VirtualKey))
+            .GroupBy(shortcut => shortcut.DeviceId, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToList();
+    }
+
+    private static List<string> DistinctIds(List<string>? ids) =>
+        (ids ?? [])
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-    }
+
+    public DeviceShortcut? ShortcutFor(string id) =>
+        DeviceShortcuts.FirstOrDefault(shortcut => string.Equals(shortcut.DeviceId, id, StringComparison.OrdinalIgnoreCase));
 }
 
 internal sealed class SettingsStore

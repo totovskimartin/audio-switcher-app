@@ -15,7 +15,7 @@ internal sealed class AudioDeviceService
         {
             try
             {
-                return Enumerate();
+                return Enumerate(AudioDataFlow.Render);
             }
             catch (Exception ex)
             {
@@ -30,14 +30,42 @@ internal sealed class AudioDeviceService
         return GetPlaybackDevices().FirstOrDefault(device => device.IsDefault);
     }
 
-    public AudioOutput CyclePlayback(AppSettings settings)
+    public AudioOutput CyclePlayback(AppSettings settings) =>
+        Cycle(AudioDataFlow.Render, settings.IsExcluded, "No outputs are included in the cycle.");
+
+    public IReadOnlyList<AudioOutput> GetCaptureDevices()
     {
         lock (_gate)
         {
-            var devices = Enumerate();
-            var cycle = devices.Where(device => !settings.IsExcluded(device.Id)).ToList();
+            try
+            {
+                return Enumerate(AudioDataFlow.Capture);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+                return Array.Empty<AudioOutput>();
+            }
+        }
+    }
+
+    public AudioOutput? GetDefaultCapture() =>
+        GetCaptureDevices().FirstOrDefault(device => device.IsDefault);
+
+    public AudioOutput CycleCapture(AppSettings settings) =>
+        Cycle(AudioDataFlow.Capture, settings.IsInputExcluded, "No inputs are included in the cycle.");
+
+    public AudioOutput SetCapture(string id) =>
+        Select(AudioDataFlow.Capture, id, "That input is no longer available.");
+
+    private AudioOutput Cycle(AudioDataFlow flow, Func<string, bool> excluded, string emptyMessage)
+    {
+        lock (_gate)
+        {
+            var devices = Enumerate(flow);
+            var cycle = devices.Where(device => !excluded(device.Id)).ToList();
             if (cycle.Count == 0)
-                throw new InvalidOperationException("No outputs are included in the cycle.");
+                throw new InvalidOperationException(emptyMessage);
 
             var currentId = devices.FirstOrDefault(device => device.IsDefault)?.Id;
             var index = cycle.FindIndex(device => string.Equals(device.Id, currentId, StringComparison.OrdinalIgnoreCase));
@@ -48,26 +76,92 @@ internal sealed class AudioDeviceService
         }
     }
 
-    public AudioOutput SetPlayback(string id)
+    public bool TryGetVolume(out float level, out bool muted)
+    {
+        var readLevel = 0f;
+        var readMuted = false;
+        bool ok;
+        lock (_gate)
+        {
+            ok = WithDefaultVolume(volume =>
+            {
+                if (volume.GetMasterVolumeLevelScalar(out readLevel) < 0 || volume.GetMute(out var muteFlag) < 0)
+                    return false;
+                readLevel = Math.Clamp(readLevel, 0f, 1f);
+                readMuted = muteFlag != 0;
+                return true;
+            });
+        }
+
+        level = readLevel;
+        muted = readMuted;
+        return ok;
+    }
+
+    public bool TrySetVolume(float level)
+    {
+        level = Math.Clamp(level, 0f, 1f);
+        lock (_gate)
+        {
+            return WithDefaultVolume(volume =>
+            {
+                var context = Guid.Empty;
+                if (volume.SetMasterVolumeLevelScalar(level, ref context) < 0)
+                    return false;
+                volume.SetMute(0, ref context);
+                return true;
+            });
+        }
+    }
+
+    public bool TryToggleMute(out bool muted)
+    {
+        muted = false;
+        var nextMuted = false;
+        var changed = false;
+        lock (_gate)
+        {
+            changed = WithDefaultVolume(volume =>
+            {
+                var context = Guid.Empty;
+                if (volume.GetMute(out var muteFlag) < 0)
+                    return false;
+                var next = muteFlag == 0 ? 1 : 0;
+                if (volume.SetMute(next, ref context) < 0)
+                    return false;
+                nextMuted = next != 0;
+                return true;
+            });
+        }
+
+        muted = nextMuted;
+        return changed;
+    }
+
+    public AudioOutput SetPlayback(string id) =>
+        Select(AudioDataFlow.Render, id, "That output is no longer available.");
+
+    private AudioOutput Select(AudioDataFlow flow, string id, string missingMessage)
     {
         lock (_gate)
         {
-            var devices = Enumerate();
+            var devices = Enumerate(flow);
             var match = devices.FirstOrDefault(device => string.Equals(device.Id, id, StringComparison.OrdinalIgnoreCase))
-                ?? throw new InvalidOperationException("That output is no longer available.");
+                ?? throw new InvalidOperationException(missingMessage);
             if (!match.IsDefault)
                 SetDefault(match.Id);
             return match with { IsDefault = true };
         }
     }
 
-    private static List<AudioOutput> Enumerate()
+    private static List<AudioOutput> Enumerate(AudioDataFlow flow)
     {
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
         try
         {
-            var defaultId = ReadDefaultId(enumerator);
-            if (enumerator.EnumAudioEndpoints(AudioDataFlow.Render, Active, out var collection) < 0 || collection is null)
+            var capture = flow == AudioDataFlow.Capture;
+            var defaultId = ReadDefaultId(enumerator, flow);
+            if (enumerator.EnumAudioEndpoints(flow, Active, out var collection) < 0 || collection is null)
                 return [];
 
             try
@@ -86,12 +180,13 @@ internal sealed class AudioDeviceService
                         if (device.GetId(out var id) < 0 || string.IsNullOrWhiteSpace(id))
                             continue;
 
-                        var (name, form) = ReadProperties(device);
+                        var (name, form) = ReadProperties(device, capture);
                         devices.Add(AudioOutput.Create(
                             id,
                             name,
                             form,
-                            string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase)));
+                            string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase),
+                            capture));
                     }
                     catch (Exception ex)
                     {
@@ -123,12 +218,12 @@ internal sealed class AudioDeviceService
         }
     }
 
-    private static string? ReadDefaultId(IMMDeviceEnumerator enumerator)
+    private static string? ReadDefaultId(IMMDeviceEnumerator enumerator, AudioDataFlow flow)
     {
         IMMDevice? device = null;
         try
         {
-            if (enumerator.GetDefaultAudioEndpoint(AudioDataFlow.Render, AudioRole.Multimedia, out device) < 0 || device is null)
+            if (enumerator.GetDefaultAudioEndpoint(flow, AudioRole.Multimedia, out device) < 0 || device is null)
                 return null;
             return device.GetId(out var id) >= 0 ? id : null;
         }
@@ -143,10 +238,11 @@ internal sealed class AudioDeviceService
         }
     }
 
-    private static (string Name, EndpointFormFactor Form) ReadProperties(IMMDevice device)
+    private static (string Name, EndpointFormFactor Form) ReadProperties(IMMDevice device, bool capture)
     {
+        var fallback = capture ? "Recording device" : "Playback device";
         if (device.OpenPropertyStore(0, out var store) < 0 || store is null)
-            return ("Playback device", EndpointFormFactor.Speakers);
+            return (fallback, capture ? EndpointFormFactor.Microphone : EndpointFormFactor.Speakers);
 
         try
         {
@@ -157,7 +253,7 @@ internal sealed class AudioDeviceService
             if (string.IsNullOrWhiteSpace(name))
                 name = ReadString(store, adapter);
             if (string.IsNullOrWhiteSpace(name))
-                name = "Playback device";
+                name = fallback;
             return (name.Trim(), ReadFormFactor(store, formKey));
         }
         finally
@@ -235,6 +331,55 @@ internal sealed class AudioDeviceService
             var result = set(deviceId, role);
             if (result < 0)
                 Marshal.ThrowExceptionForHR(result);
+        }
+    }
+
+    private static bool WithDefaultVolume(Func<IAudioEndpointVolume, bool> action)
+    {
+        IAudioEndpointVolume? volume = null;
+        try
+        {
+            if (!TryOpenDefaultVolume(out volume) || volume is null)
+                return false;
+            return action(volume);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            return false;
+        }
+        finally
+        {
+            Release(volume);
+        }
+    }
+
+    private static bool TryOpenDefaultVolume(out IAudioEndpointVolume? volume)
+    {
+        volume = null;
+        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+        IMMDevice? device = null;
+        try
+        {
+            if (enumerator.GetDefaultAudioEndpoint(AudioDataFlow.Render, AudioRole.Multimedia, out device) < 0 || device is null)
+                return false;
+
+            var iid = typeof(IAudioEndpointVolume).GUID;
+            if (device.Activate(ref iid, 23, IntPtr.Zero, out var instance) < 0 || instance is not IAudioEndpointVolume opened)
+                return false;
+
+            volume = opened;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            return false;
+        }
+        finally
+        {
+            Release(device);
+            Release(enumerator);
         }
     }
 

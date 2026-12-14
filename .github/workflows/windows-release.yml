@@ -52,7 +52,9 @@ jobs:
             gh release create $tag --repo $repo --title "AudioSwitch $version" --notes @"
           Self-contained build for 64-bit Windows. No separate .NET install.
 
-          Unzip the archive. It contains AudioSwitch.exe. The app stays in the system tray. Ctrl+Alt+F12 switches the playback device. Click the tray icon to pick a device or open Preferences.
+          Unzip the archive. It contains AudioSwitch.exe. The app stays in the system tray.
+
+          Ctrl+Alt+F12 cycles playback devices. Ctrl+Alt+F11 returns to the previous output, Ctrl+Alt+F10 mutes, and Ctrl+Alt+F9 cycles microphones. The tray menu sets the volume and lists inputs separately from outputs. Preferences can give an output its own shortcut, or switch to it when that device connects and switch back when it disconnects.
 
           Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 

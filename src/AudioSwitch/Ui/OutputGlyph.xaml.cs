@@ -32,11 +32,12 @@ public partial class OutputGlyph : UserControl
     private void ApplyKind()
     {
         var kind = Kind;
-        SpeakerGroup.Visibility = kind == "Headphones" || kind == "Display" || kind == "Jack"
+        SpeakerGroup.Visibility = kind is "Headphones" or "Display" or "Jack" or "Microphone"
             ? Visibility.Collapsed
             : Visibility.Visible;
         HeadphonesGroup.Visibility = kind == "Headphones" ? Visibility.Visible : Visibility.Collapsed;
         DisplayGroup.Visibility = kind == "Display" ? Visibility.Visible : Visibility.Collapsed;
         JackGroup.Visibility = kind == "Jack" ? Visibility.Visible : Visibility.Collapsed;
+        MicrophoneGroup.Visibility = kind == "Microphone" ? Visibility.Visible : Visibility.Collapsed;
     }
 }

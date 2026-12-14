@@ -47,6 +47,29 @@
                     </StackPanel>
                 </Grid>
 
+                <Grid x:Name="VolumeRow" Margin="8,0,8,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="MuteButton" Width="32" Height="32" Padding="0" Click="Mute_Click"
+                            Style="{StaticResource MenuButton}" ToolTip="Mute" AutomationProperties.Name="Mute">
+                        <Grid Width="16" Height="16">
+                            <Path x:Name="SpeakerBody" Fill="{DynamicResource TextBrush}"
+                                  Data="M1.2,5.4 H4.4 L8.6,1.8 V14.2 L4.4,10.6 H1.2 Z"/>
+                            <Path x:Name="SpeakerWave" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.4"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Data="M10.4,5.2 C11.8,6.4 11.8,9.6 10.4,10.8"/>
+                            <Path x:Name="MuteSlash" Stroke="{DynamicResource DangerBrush}" StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round" Visibility="Collapsed"
+                                  Data="M2.2,13.2 L13.6,2.4"/>
+                        </Grid>
+                    </Button>
+                    <Slider x:Name="VolumeSlider" Grid.Column="1" Margin="6,0,2,0" VerticalAlignment="Center"
+                            Style="{StaticResource VolumeSlider}" ValueChanged="VolumeSlider_ValueChanged"
+                            AutomationProperties.Name="Volume"/>
+                </Grid>
+
                 <TextBlock x:Name="OutputsLabel" Text="SWITCH TO" Style="{StaticResource Eyebrow}" Margin="10,6,10,4"/>
                 <ScrollViewer x:Name="DeviceScroller" MaxHeight="320" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ItemsControl x:Name="DeviceList">
@@ -93,8 +116,61 @@
                     </ItemsControl>
                 </ScrollViewer>
 
+                <Border Height="1" Background="{DynamicResource StrokeBrush}" Margin="8,8,8,8"/>
+                <TextBlock Text="CURRENT INPUT" Style="{StaticResource Eyebrow}" Margin="10,2,10,6"/>
+                <Grid Margin="8,0,8,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="InputTile" Width="36" Height="36" CornerRadius="10" Background="{DynamicResource TileBrush}" Margin="0,0,10,0">
+                        <local:OutputGlyph x:Name="InputGlyph" Kind="Microphone" Width="18" Height="18"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="InputTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="InputSubtitle" FontSize="12" Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
+                <TextBlock x:Name="InputsLabel" Text="SWITCH INPUT" Style="{StaticResource Eyebrow}" Margin="10,4,10,4"/>
+                <ScrollViewer x:Name="InputScroller" MaxHeight="140" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="InputList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource RowButton}" Tag="{Binding Id}" Click="InputButton_Click">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource TileBrush}" Margin="0,0,10,0">
+                                            <local:OutputGlyph Kind="{Binding GlyphKind}" Width="16" Height="16"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Margin" Value="0,1,0,0"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Subtitle}" Value="">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
                 <Border Height="1" Background="{DynamicResource StrokeBrush}" Margin="8,8,8,6"/>
-                <TextBlock x:Name="HotkeyHint" FontSize="11" Foreground="{DynamicResource FaintBrush}" Margin="10,0,10,4"/>
+                <TextBlock x:Name="HotkeyHint" FontSize="11" Foreground="{DynamicResource FaintBrush}" Margin="10,0,10,4" TextWrapping="Wrap"/>
                 <Button Content="Preferences" Style="{StaticResource MenuButton}" Click="Preferences_Click"/>
                 <Button Content="Quit" Style="{StaticResource MenuButton}" Foreground="{DynamicResource MutedBrush}" Click="Quit_Click"/>
             </StackPanel>
