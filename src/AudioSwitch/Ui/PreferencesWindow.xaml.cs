@@ -230,7 +230,10 @@ public partial class PreferencesWindow : Window
 
         _store.Current.AutoSwitchDeviceId = enabled ? id : null;
         if (enabled)
+        {
             _store.Current.AutoSwitchFallbackId = null;
+            _store.Current.AutoSwitchFallbackInputId = null;
+        }
         _store.Save();
         _deviceSignature = "";
         RefreshDevices();

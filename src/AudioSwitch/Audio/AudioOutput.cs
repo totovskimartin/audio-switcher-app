@@ -38,6 +38,20 @@ public sealed record AudioOutput(
         return (name, "");
     }
 
+    public static AudioOutput? MatchingInput(AudioOutput playback, IReadOnlyList<AudioOutput> inputs)
+    {
+        if (string.IsNullOrWhiteSpace(playback.Subtitle))
+            return null;
+
+        var sameDevice = inputs.Where(input =>
+            string.Equals(input.Subtitle, playback.Subtitle, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (sameDevice.Count == 0)
+            return null;
+
+        return sameDevice.FirstOrDefault(input => input.FormFactor is EndpointFormFactor.Headset or EndpointFormFactor.Microphone or EndpointFormFactor.Handset)
+            ?? sameDevice[0];
+    }
+
     public static string GlyphFor(EndpointFormFactor formFactor, bool capture = false) => formFactor switch
     {
         EndpointFormFactor.Microphone or EndpointFormFactor.Handset => "Microphone",

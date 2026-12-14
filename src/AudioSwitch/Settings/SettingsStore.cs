@@ -3,6 +3,12 @@ using System.Text.Json;
 
 namespace AudioSwitch.Settings;
 
+public sealed class OutputLevel
+{
+    public float Volume { get; set; }
+    public bool Muted { get; set; }
+}
+
 public sealed class DeviceShortcut
 {
     public string DeviceId { get; set; } = "";
@@ -26,6 +32,8 @@ public sealed class AppSettings
     public string? PreviousDeviceId { get; set; }
     public string? AutoSwitchDeviceId { get; set; }
     public string? AutoSwitchFallbackId { get; set; }
+    public string? AutoSwitchFallbackInputId { get; set; }
+    public Dictionary<string, OutputLevel> OutputLevels { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<DeviceShortcut> DeviceShortcuts { get; set; } = [];
     public List<string> ExcludedDeviceIds { get; set; } = [];
     public List<string> ExcludedInputIds { get; set; } = [];
@@ -80,6 +88,17 @@ public sealed class AppSettings
 
         ExcludedDeviceIds = DistinctIds(ExcludedDeviceIds);
         ExcludedInputIds = DistinctIds(ExcludedInputIds);
+        OutputLevels ??= new Dictionary<string, OutputLevel>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in OutputLevels.ToList())
+        {
+            if (pair.Value is null || string.IsNullOrWhiteSpace(pair.Key))
+            {
+                OutputLevels.Remove(pair.Key);
+                continue;
+            }
+
+            pair.Value.Volume = Math.Clamp(pair.Value.Volume, 0f, 1f);
+        }
 
         var seenCombos = new HashSet<string>(StringComparer.Ordinal);
         void Reserve(uint modifiers, uint virtualKey)
@@ -106,6 +125,35 @@ public sealed class AppSettings
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    public OutputLevel? LevelFor(string id)
+    {
+        if (OutputLevels is null)
+            return null;
+        foreach (var pair in OutputLevels)
+        {
+            if (string.Equals(pair.Key, id, StringComparison.OrdinalIgnoreCase))
+                return pair.Value;
+        }
+
+        return null;
+    }
+
+    public bool RememberLevel(string id, float volume, bool muted)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            return false;
+
+        volume = Math.Clamp(volume, 0f, 1f);
+        OutputLevels ??= new Dictionary<string, OutputLevel>(StringComparer.OrdinalIgnoreCase);
+        var existing = LevelFor(id);
+        if (existing is not null && existing.Muted == muted && Math.Abs(existing.Volume - volume) < 0.004f)
+            return false;
+
+        var key = OutputLevels.Keys.FirstOrDefault(candidate => string.Equals(candidate, id, StringComparison.OrdinalIgnoreCase)) ?? id;
+        OutputLevels[key] = new OutputLevel { Volume = volume, Muted = muted };
+        return true;
+    }
 
     public DeviceShortcut? ShortcutFor(string id) =>
         DeviceShortcuts.FirstOrDefault(shortcut => string.Equals(shortcut.DeviceId, id, StringComparison.OrdinalIgnoreCase));

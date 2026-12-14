@@ -54,7 +54,7 @@ jobs:
 
           Unzip the archive. It contains AudioSwitch.exe. The app stays in the system tray.
 
-          Ctrl+Alt+F12 cycles playback devices. Ctrl+Alt+F11 returns to the previous output, Ctrl+Alt+F10 mutes, and Ctrl+Alt+F9 cycles microphones. The tray menu sets the volume and lists inputs separately from outputs. Preferences can give an output its own shortcut, or switch to it when that device connects and switch back when it disconnects.
+          Ctrl+Alt+F12 cycles playback devices. Ctrl+Alt+F11 returns to the previous output, Ctrl+Alt+F10 mutes, and Ctrl+Alt+F9 cycles microphones. The tray icon shows a speaker or headphones for the current output. Each output keeps the volume it had when you left it. The tray menu sets the volume and lists inputs separately from outputs. Preferences can give an output its own shortcut, or switch to it when that device connects, moving the matching microphone with it and putting both back when it disconnects.
 
           Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 

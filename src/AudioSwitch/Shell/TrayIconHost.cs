@@ -6,14 +6,17 @@ namespace AudioSwitch.Shell;
 internal sealed class TrayIconHost : IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly System.Drawing.Icon _image;
+    private System.Drawing.Icon? _image;
+    private bool _headphones;
+    private bool _drawn;
 
     public event Action? MouseDown;
     public event Action? MouseUp;
 
     public TrayIconHost()
     {
-        _image = LoadIcon();
+        _image = TrayGlyph.Create(headphones: false);
+        _drawn = true;
         _icon = new NotifyIcon
         {
             Icon = _image,
@@ -74,33 +77,28 @@ internal sealed class TrayIconHost : IDisposable
         _icon.Text = text;
     }
 
+    public void SetOutputKind(string? glyphKind)
+    {
+        var headphones = glyphKind == "Headphones";
+        if (_drawn && _headphones == headphones)
+            return;
+
+        var next = TrayGlyph.Create(headphones);
+        var previous = _image;
+        _image = next;
+        _headphones = headphones;
+        _drawn = true;
+        _icon.Icon = next;
+        previous?.Dispose();
+    }
+
     public void Dispose()
     {
         _icon.Visible = false;
         _icon.Dispose();
-        _image.Dispose();
+        _image = null;
     }
 
     private static bool IsClick(MouseButtons button) =>
         button is MouseButtons.Left or MouseButtons.Right;
-
-    private static System.Drawing.Icon LoadIcon()
-    {
-        try
-        {
-            var path = Environment.ProcessPath;
-            if (!string.IsNullOrWhiteSpace(path))
-            {
-                var extracted = System.Drawing.Icon.ExtractAssociatedIcon(path);
-                if (extracted is not null)
-                    return extracted;
-            }
-        }
-        catch
-        {
-            // The process icon is unavailable in some hosts; the stock icon keeps the tray visible.
-        }
-
-        return (System.Drawing.Icon)System.Drawing.SystemIcons.Application.Clone();
-    }
 }

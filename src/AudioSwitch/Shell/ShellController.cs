@@ -167,7 +167,7 @@ internal sealed class ShellController : IDisposable
         var current = _audio.GetDefaultCapture();
         if (current is not null && SameId(current.Id, id))
             return;
-        CommitInput(id);
+        CommitInput(id, showPopup: true);
     }
 
     private void OnVolumeChosen(float level)
@@ -185,9 +185,13 @@ internal sealed class ShellController : IDisposable
         try
         {
             var before = _audio.GetDefaultPlayback()?.Id;
+            KeepVolume(before);
             var selected = _audio.CyclePlayback(_settings.Current);
             if (!SameId(before, selected.Id))
+            {
                 NotePrevious(before);
+                RestoreVolume(selected.Id);
+            }
             var devices = MarkDefault(_audio.GetPlaybackDevices(), selected.Id);
             Remember(devices);
             if (_settings.Current.ShowPopup)
@@ -250,7 +254,7 @@ internal sealed class ShellController : IDisposable
         }
     }
 
-    private bool CommitInput(string targetId)
+    private bool CommitInput(string targetId, bool showPopup)
     {
         if (_busy || IsDisposed)
             return false;
@@ -263,7 +267,7 @@ internal sealed class ShellController : IDisposable
             var changed = before is null || !SameId(before.Id, selected.Id);
             var devices = _audio.GetPlaybackDevices();
             Remember(devices);
-            if (_settings.Current.ShowPopup)
+            if (showPopup && _settings.Current.ShowPopup)
                 _osd.ShowDevice(changed ? "SWITCHED" : "INPUT", selected, _settings.Current.PopupDurationMs);
             PublishFlyout(devices, present: false);
             if (_preferences is { IsVisible: true })
@@ -364,10 +368,13 @@ internal sealed class ShellController : IDisposable
         try
         {
             var before = _audio.GetDefaultPlayback();
+            KeepVolume(before?.Id);
             var selected = _audio.SetPlayback(targetId);
             var changed = before is null || !SameId(before.Id, selected.Id);
             if (changed && before is not null)
                 NotePrevious(before.Id);
+            if (changed)
+                RestoreVolume(selected.Id);
 
             var devices = MarkDefault(_audio.GetPlaybackDevices(), selected.Id);
             Remember(devices);
@@ -481,24 +488,77 @@ internal sealed class ShellController : IDisposable
     private bool SwitchWhenConnected(IReadOnlyList<AudioOutput> devices, string autoId)
     {
         var current = devices.FirstOrDefault(device => device.IsDefault);
-        if (current is null || SameId(current.Id, autoId))
-            return false;
+        var playbackMoved = false;
+        if (current is not null && !SameId(current.Id, autoId))
+        {
+            _settings.Current.AutoSwitchFallbackId = current.Id;
+            _settings.Save();
+            playbackMoved = CommitSwitch(autoId, "CONNECTED");
+        }
 
-        _settings.Current.AutoSwitchFallbackId = current.Id;
-        _settings.Save();
-        return CommitSwitch(autoId, "CONNECTED");
+        var inputMoved = MoveMatchingInput(autoId, showPopup: !playbackMoved);
+        return playbackMoved || inputMoved;
     }
 
     private bool SwitchWhenDisconnected(IReadOnlySet<string> connectedIds)
     {
+        var playbackMoved = false;
         var fallback = _settings.Current.AutoSwitchFallbackId;
-        if (string.IsNullOrWhiteSpace(fallback) || !connectedIds.Contains(fallback))
+        if (!string.IsNullOrWhiteSpace(fallback) && connectedIds.Contains(fallback))
+        {
+            var current = _audio.GetDefaultPlayback();
+            if (current is null || !SameId(current.Id, fallback))
+                playbackMoved = CommitSwitch(fallback, "DISCONNECTED");
+        }
+
+        var inputMoved = RestoreMatchingInput(showPopup: !playbackMoved);
+        return playbackMoved || inputMoved;
+    }
+
+    private bool MoveMatchingInput(string playbackId, bool showPopup)
+    {
+        var playback = _audio.GetPlaybackDevices().FirstOrDefault(device => SameId(device.Id, playbackId));
+        if (playback is null)
             return false;
 
-        var current = _audio.GetDefaultPlayback();
-        if (current is not null && SameId(current.Id, fallback))
+        var inputs = _audio.GetCaptureDevices();
+        var match = AudioOutput.MatchingInput(playback, inputs);
+        if (match is null || match.IsDefault)
             return false;
-        return CommitSwitch(fallback, "DISCONNECTED");
+
+        var current = inputs.FirstOrDefault(device => device.IsDefault);
+        _settings.Current.AutoSwitchFallbackInputId = current?.Id;
+        _settings.Save();
+        return CommitInput(match.Id, showPopup);
+    }
+
+    private bool RestoreMatchingInput(bool showPopup)
+    {
+        var fallback = _settings.Current.AutoSwitchFallbackInputId;
+        if (string.IsNullOrWhiteSpace(fallback))
+            return false;
+
+        var inputs = _audio.GetCaptureDevices();
+        var match = inputs.FirstOrDefault(device => SameId(device.Id, fallback));
+        if (match is null || match.IsDefault)
+            return false;
+        return CommitInput(match.Id, showPopup);
+    }
+
+    private void KeepVolume(string? deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || !_audio.TryGetVolume(out var level, out var muted))
+            return;
+        if (_settings.Current.RememberLevel(deviceId, level, muted))
+            _settings.Save();
+    }
+
+    private void RestoreVolume(string deviceId)
+    {
+        var saved = _settings.Current.LevelFor(deviceId);
+        if (saved is null)
+            return;
+        _audio.TryApplyLevel(saved.Volume, saved.Muted);
     }
 
     private void Quit()
@@ -519,6 +579,7 @@ internal sealed class ShellController : IDisposable
     {
         _signature = Snapshot(devices);
         _tray.SetTooltip(Tooltip(devices));
+        _tray.SetOutputKind(devices.FirstOrDefault(device => device.IsDefault)?.GlyphKind);
     }
 
     private void PublishFlyout(IReadOnlyList<AudioOutput> devices, bool present)

@@ -218,7 +218,7 @@
                                                           Checked="Connect_Changed" Unchecked="Connect_Changed">
                                                     <StackPanel>
                                                         <TextBlock Text="Switch to this when it connects" FontSize="13" FontWeight="SemiBold"/>
-                                                        <TextBlock Text="Switches back when the device disconnects." FontSize="12"
+                                                        <TextBlock Text="Moves the matching microphone too, and puts both back when it disconnects." FontSize="12"
                                                                    Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" TextWrapping="Wrap"/>
                                                     </StackPanel>
                                                 </CheckBox>

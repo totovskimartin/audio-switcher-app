@@ -114,6 +114,22 @@ internal sealed class AudioDeviceService
         }
     }
 
+    public bool TryApplyLevel(float level, bool muted)
+    {
+        level = Math.Clamp(level, 0f, 1f);
+        lock (_gate)
+        {
+            return WithDefaultVolume(volume =>
+            {
+                var context = Guid.Empty;
+                if (volume.SetMasterVolumeLevelScalar(level, ref context) < 0)
+                    return false;
+                volume.SetMute(muted ? 1 : 0, ref context);
+                return true;
+            });
+        }
+    }
+
     public bool TryToggleMute(out bool muted)
     {
         muted = false;

@@ -4,7 +4,7 @@ AudioSwitch is a small Windows tray app that changes the default playback device
 
 ## What it does
 
-The app stays in the system tray. A shortcut cycles through your playback devices, and a short popup shows the device that is now active. Click the tray icon to see the current output, change its volume, pick another one, or open Preferences.
+The app stays in the system tray. The icon is a speaker or a pair of headphones, matching the output that is active. A shortcut cycles through your playback devices, and a short popup shows the device that is now active. Click the tray icon to see the current output, change its volume, pick another one, or open Preferences. Each output keeps the volume it had when you left it.
 
 Preferences covers:
 
@@ -14,7 +14,7 @@ Preferences covers:
 - A mute shortcut (the default is Ctrl+Alt+F10)
 - A separate shortcut that cycles microphones (the default is Ctrl+Alt+F9)
 - A shortcut for an individual output
-- Switching to an output when that device connects, and back again when it disconnects
+- Switching to an output when that device connects, moving the matching microphone with it, and putting both back when it disconnects
 - Whether the popup appears, and how long it stays
 - Which playback devices the cycle shortcut skips, and which microphones the input shortcut skips (they still appear in the tray menu)
 
@@ -24,11 +24,17 @@ On launch, AudioSwitch lists the active Windows playback devices and registers t
 
 The tray menu shows the current output with a volume slider and mute button, then the current microphone and the other inputs. Playback and recording stay in separate lists. A second copy of the app does not start; it asks the running copy to open the menu.
 
+![Tray menu](docs/menu.png)
+
+![Switch popup](docs/popup.png)
+
+![Preferences](docs/preferences.png)
+
 Settings are stored in `%AppData%\AudioSwitch\settings.json`. Start with Windows is a per-user startup entry for `AudioSwitch.exe`.
 
 ## Run
 
-Download [AudioSwitch 1.2.0](https://github.com/totovskimartin/audio-switcher-app/releases/tag/v1.2.0) and unzip it. The archive contains `AudioSwitch.exe`. That build includes the runtime, so .NET does not need to be installed separately.
+Download [AudioSwitch 1.3.0](https://github.com/totovskimartin/audio-switcher-app/releases/tag/v1.3.0) and unzip it. The archive contains `AudioSwitch.exe`. That build includes the runtime, so .NET does not need to be installed separately.
 
 Windows SmartScreen may warn on the first launch. Choose **More info**, then **Run anyway**.
 
