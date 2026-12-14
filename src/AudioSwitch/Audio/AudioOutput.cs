@@ -1,0 +1,48 @@
+namespace AudioSwitch.Audio;
+
+public enum EndpointFormFactor
+{
+    RemoteNetworkDevice = 0,
+    Speakers = 1,
+    LineLevel = 2,
+    Headphones = 3,
+    Microphone = 4,
+    Headset = 5,
+    Handset = 6,
+    UnknownDigitalPassthrough = 7,
+    Spdif = 8,
+    DigitalAudioDisplayDevice = 9,
+    Unknown = 10
+}
+
+public sealed record AudioOutput(
+    string Id,
+    string Name,
+    string Title,
+    string Subtitle,
+    EndpointFormFactor FormFactor,
+    string GlyphKind,
+    bool IsDefault)
+{
+    public static AudioOutput Create(string id, string name, EndpointFormFactor formFactor, bool isDefault)
+    {
+        var (title, subtitle) = SplitName(name);
+        return new AudioOutput(id, name, title, subtitle, formFactor, GlyphFor(formFactor), isDefault);
+    }
+
+    public static (string Title, string Subtitle) SplitName(string name)
+    {
+        var open = name.LastIndexOf(" (", StringComparison.Ordinal);
+        if (open > 0 && name.EndsWith(")", StringComparison.Ordinal))
+            return (name[..open], name[(open + 2)..^1]);
+        return (name, "");
+    }
+
+    public static string GlyphFor(EndpointFormFactor formFactor) => formFactor switch
+    {
+        EndpointFormFactor.Headphones or EndpointFormFactor.Headset => "Headphones",
+        EndpointFormFactor.DigitalAudioDisplayDevice => "Display",
+        EndpointFormFactor.LineLevel or EndpointFormFactor.Spdif or EndpointFormFactor.UnknownDigitalPassthrough => "Jack",
+        _ => "Speaker"
+    };
+}
